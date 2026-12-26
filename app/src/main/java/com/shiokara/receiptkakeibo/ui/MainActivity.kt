@@ -42,6 +42,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -75,6 +76,7 @@ import com.shiokara.receiptkakeibo.scan.ScanScheduler
 import com.shiokara.receiptkakeibo.scan.SendMode
 import com.shiokara.receiptkakeibo.scan.Settings
 import com.shiokara.receiptkakeibo.scan.SheetPrompt
+import com.shiokara.receiptkakeibo.scan.SkillExport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -159,6 +161,7 @@ private fun MainScreen(vm: MainViewModel) {
             if (sendMode == SendMode.SHEET) {
                 item { SheetUrlCard(sheetUrl = sheetUrl, onSave = vm::saveSheetUrl, onOpen = vm::openSheet) }
                 item { SheetPromptCard(vm) }
+                item { SkillCard(vm) }
             } else {
                 item { ChatUrlCard(chatUrl = chatUrl, onSave = vm::saveChatUrl, onOpen = vm::openChat) }
                 item { SetupPromptCard(vm) }
@@ -326,6 +329,51 @@ private fun SheetPromptCard(vm: MainViewModel) {
                 }
             } else {
                 OutlinedButton(onClick = { editing = true }) { Text("編集") }
+            }
+        }
+    }
+}
+
+/**
+ * 記録のルールを Claude のスキルとして登録するためのカード。
+ * スキルがあれば、本文なしで画像を送っても確認なしで追記まで進む (毎回の操作は変わらない)。
+ */
+@Composable
+private fun SkillCard(vm: MainViewModel) {
+    val attach by vm.attachRulesFile.collectAsStateWithLifecycle()
+    val sheetUrl by vm.sheetUrl.collectAsStateWithLifecycle()
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
+        if (uri != null) vm.exportSkill(uri)
+    }
+    Card {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Claude にスキルを登録(おすすめ)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                "Claude は、添付したテキストファイルの中の指示を「資料」として読むため、追記の前に確認を求めて止まることがあります。" +
+                    "記録のルールを自分の「スキル」として claude.ai に登録しておくと、本人の依頼として扱われ、送信するだけで追記まで進みます。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "1. 「スキルを保存」で ${SkillExport.ZIP_FILE_NAME} を保存する\n" +
+                    "2. ブラウザで claude.ai を開き、サイドバーの「プラグイン」(または「カスタマイズ」→「スキル」)からこの zip をアップロードする\n" +
+                    "3. claude.ai の設定で「コードの実行とファイル作成」がオンになっているか確認する\n" +
+                    "スプレッドシートや指示文を変えたら、保存し直してアップロードし直してください。",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Button(onClick = { saver.launch(SkillExport.ZIP_FILE_NAME) }, enabled = Settings.isValidSheetUrl(sheetUrl)) {
+                Text("スキルを保存")
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("記録ルールのファイルも添付する", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "スキルを登録したあとはオフにでき、画像だけを送ります。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = attach, onCheckedChange = vm::setAttachRulesFile)
             }
         }
     }

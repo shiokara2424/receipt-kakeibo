@@ -12,6 +12,7 @@ import com.shiokara.receiptkakeibo.scan.ReceiptScanner
 import com.shiokara.receiptkakeibo.scan.SendMode
 import com.shiokara.receiptkakeibo.scan.Settings
 import com.shiokara.receiptkakeibo.scan.SheetPrompt
+import com.shiokara.receiptkakeibo.scan.SkillExport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +35,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val sendMode = MutableStateFlow(settings.sendMode)
     val sheetUrl = MutableStateFlow(settings.sheetUrl)
     val sheetPrompt = MutableStateFlow(settings.sheetPrompt)
+    val attachRulesFile = MutableStateFlow(settings.attachRulesFile)
     val chatUrl = MutableStateFlow(settings.chatUrl)
     val setupPrompt = MutableStateFlow(settings.setupPrompt)
     val scanning = MutableStateFlow(false)
@@ -67,6 +69,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun resetSheetPrompt() {
         settings.sheetPrompt = SheetPrompt.DEFAULT
         sheetPrompt.value = settings.sheetPrompt
+    }
+
+    fun setAttachRulesFile(attach: Boolean) {
+        settings.attachRulesFile = attach
+        attachRulesFile.value = attach
+    }
+
+    /** 記録のルールを Claude のスキル (zip) として、選んだ保存先に書き出す */
+    fun exportSkill(uri: Uri) {
+        if (!Settings.isValidSheetUrl(settings.sheetUrl)) {
+            _messages.tryEmit("先にスプレッドシートの URL を設定してください")
+            return
+        }
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    app.contentResolver.openOutputStream(uri)?.use { SkillExport.writeZip(it, settings.sheetInstruction()) } != null
+                }.getOrDefault(false)
+            }
+            _messages.emit(
+                if (ok) "スキルを保存しました。claude.ai でアップロードしてください" else "スキルを保存できませんでした",
+            )
+        }
     }
 
     /** スプレッドシートをブラウザ (またはスプレッドシートのアプリ) で開く */

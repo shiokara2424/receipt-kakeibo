@@ -30,6 +30,14 @@ class Settings(context: Context) {
         get() = prefs.getString(KEY_SHEET_PROMPT, null) ?: SheetPrompt.DEFAULT
         set(value) = prefs.edit { putString(KEY_SHEET_PROMPT, value) }
 
+    /**
+     * 共有するときに、記録ルールのテキストファイルも添付するか。
+     * Claude にスキルを登録したあとはオフにでき、その場合は画像だけを渡す。
+     */
+    var attachRulesFile: Boolean
+        get() = prefs.getBoolean(KEY_ATTACH_RULES, true)
+        set(value) = prefs.edit { putBoolean(KEY_ATTACH_RULES, value) }
+
     /** 実際に添える指示文 (シートの URL を埋め込んだもの) */
     fun sheetInstruction(): String = SheetPrompt.build(sheetPrompt, sheetUrl)
 
@@ -59,6 +67,7 @@ class Settings(context: Context) {
         private const val KEY_SEND_MODE = "send_mode"
         private const val KEY_SHEET_URL = "sheet_url"
         private const val KEY_SHEET_PROMPT = "sheet_prompt"
+        private const val KEY_ATTACH_RULES = "attach_rules_file"
         private const val KEY_CHAT_URL = "chat_url"
         private const val KEY_SETUP_PROMPT = "setup_prompt"
         private const val KEY_LAST_SCAN = "last_scan_sec"
