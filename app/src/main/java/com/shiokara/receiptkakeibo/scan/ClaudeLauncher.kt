@@ -26,9 +26,17 @@ object ClaudeLauncher {
     /** 画像と一緒に添付する指示文のファイル名 */
     private const val INSTRUCTION_FILE = "家計簿への記録ルール.txt"
 
+    /**
+     * 共有のときに本文として添える短い依頼。
+     * Claude アプリが本文を入力欄に入れてくれる場合は、これが本人の依頼として届く。
+     * 入れてくれない場合も害はなく、そのときは登録したスキルが依頼の代わりになる。
+     */
+    const val SHARE_REQUEST = "添付のレシートを家計簿に追記してください。"
+
     enum class Result(val message: String, val done: Boolean) {
         SHARED("Claude に画像と指示文のファイルを渡しました。そのまま送信してください", true),
         SHARED_IMAGE_ONLY("Claude に画像を渡しました。指示文をコピーしたので、入力欄に貼り付けて送信してください", true),
+        SHARED_FOR_SKILL("Claude に画像を渡しました。そのまま送信してください", true),
         OPENED_IN_APP("画像をコピーしました。入力欄で貼り付けて送信してください", true),
         OPENED_IN_BROWSER("画像をコピーしました。入力欄で貼り付けて送信してください", true),
         NO_SHEET_URL("先に家計簿のスプレッドシートの URL を設定してください", false),
@@ -41,6 +49,7 @@ object ClaudeLauncher {
         when (settings.sendMode) {
             SendMode.SHEET -> {
                 if (!Settings.isValidSheetUrl(settings.sheetUrl)) Result.NO_SHEET_URL
+                else if (!settings.attachRulesFile) shareForSkill(context, imagePaths)
                 else share(context, imagePaths, settings.sheetInstruction())
             }
             // チャットに貼り付ける方式では、画像は 1 枚ずつしか渡せない
@@ -112,10 +121,10 @@ object ClaudeLauncher {
                 parentFile?.mkdirs()
                 writeText(text)
             }
-            val withInstructions = shareIntent(images + imageUri(context, file.path), "*/*")
+            val withInstructions = shareIntent(images + imageUri(context, file.path), "*/*", SHARE_REQUEST)
             if (tryStart(context, Intent(withInstructions).setPackage(CLAUDE_PACKAGE))) return Result.SHARED
         }
-        val imagesOnly = shareIntent(images, "image/jpeg")
+        val imagesOnly = shareIntent(images, "image/jpeg", SHARE_REQUEST)
         if (tryStart(context, Intent(imagesOnly).setPackage(CLAUDE_PACKAGE))) return Result.SHARED_IMAGE_ONLY
         return if (tryStart(context, Intent.createChooser(imagesOnly, "レシートを送る").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) {
             Result.SHARED_IMAGE_ONLY
@@ -124,13 +133,28 @@ object ClaudeLauncher {
         }
     }
 
-    private fun shareIntent(uris: List<Uri>, type: String): Intent {
+    /**
+     * Claude にスキルを登録してある場合の送り方。記録のルールはスキルにあるので、画像だけを渡す。
+     */
+    fun shareForSkill(context: Context, imagePaths: List<String>): Result {
+        val images = imagePaths.map { imageUri(context, it) }
+        val imagesOnly = shareIntent(images, "image/jpeg", SHARE_REQUEST)
+        if (tryStart(context, Intent(imagesOnly).setPackage(CLAUDE_PACKAGE))) return Result.SHARED_FOR_SKILL
+        return if (tryStart(context, Intent.createChooser(imagesOnly, "レシートを送る").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) {
+            Result.SHARED_FOR_SKILL
+        } else {
+            Result.FAILED
+        }
+    }
+
+    private fun shareIntent(uris: List<Uri>, type: String, text: String? = null): Intent {
         val list = ArrayList(uris)
         val intent = if (list.size == 1) {
             Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, list.first())
         } else {
             Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, list)
         }
+        if (!text.isNullOrBlank()) intent.putExtra(Intent.EXTRA_TEXT, text)
         return intent.setType(type)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
     }
